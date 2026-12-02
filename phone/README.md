@@ -352,6 +352,7 @@ Android 13（API 33）起，普通 App 调用 `MediaController.getTransportContr
 2. **手机重启后授权失效**（华为重启必须重新插 USB 激活），App 要能检测 Shizuku 服务状态并提示用户重新激活。
 3. 部分厂商 ROM（MIUI / ColorOS / Flyme）可能杀 Shizuku 后台或限制无线调试，需把 Shizuku 加入电池优化白名单、关闭相关限制。
 4. Android 14 起前台服务要声明服务类型（写服务时一并处理），否则后台监听会被杀。
+5. **具体代码参考**：见 [IMPLEMENTATION.md](./IMPLEMENTATION.md)——Shizuku 封装、`dumpsys` 解析、帧收发、重连、UDP 发现的 Kotlin 骨架都在里面。
 
 ---
 
