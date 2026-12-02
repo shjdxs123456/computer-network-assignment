@@ -313,7 +313,7 @@ Android 13（API 33）起，普通 App 调用 `MediaController.getTransportContr
 
 ### 7.1 换一条路：拿到 shell 权限，用系统命令读和控
 
-**Shizuku** 是一个开源、免 root 的工具：它通过手机的「无线调试」授权，让普通 App 获得 **shell（uid 2000）权限**。有了 shell 权限，App 不直接调 `TransportControls`，而是执行**系统命令**，让系统自己去读状态、派发暂停——完全绕开 `MEDIA_CONTENT_CONTROL` 的限制。
+**Shizuku** 是一个开源、免 root 的工具：它通过手机的「无线调试」或「USB + adb」授权，让普通 App 获得 **shell（uid 2000）权限**（华为全系没有「无线调试」，只能用 USB + adb 方式，见 7.2）。有了 shell 权限，App 不直接调 `TransportControls`，而是执行**系统命令**，让系统自己去读状态、派发暂停——完全绕开 `MEDIA_CONTENT_CONTROL` 的限制。
 
 | 要做的事 | shell 命令 | 说明 |
 | --- | --- | --- |
@@ -322,24 +322,34 @@ Android 13（API 33）起，普通 App 调用 `MediaController.getTransportContr
 
 > `media_session dispatch KEY` 是官方命令（KEY 可取 play / pause / play-pause / stop / next / previous 等），它是"把媒体键派发给系统"，由系统路由给当前媒体会话，所以不碰第三方控制权限，Android 13+ 也拦不住。
 
-### 7.2 Shizuku 安装与授权（用户操作，约 2 分钟）
+### 7.2 Shizuku 安装与授权（用户操作）
 
 1. 下载安装 Shizuku：
    - 官方 GitHub Releases：<https://github.com/RikkaApps/Shizuku/releases>（下最新 `app-release.apk`）
    - 或 Google Play 搜索 Shizuku（免费），或 F-Droid。
 2. 开启「开发者选项」：设置 → 关于手机 → 连续点「版本号」7 次，直到提示已进入开发者模式。
-3. 在「开发者选项」里开启「无线调试」（Android 11+；Android 10 及以下需用 USB 连电脑 adb 启动）。
-4. 打开 Shizuku App，点「通过无线调试启动」→ 按引导进入系统「无线调试」→ 点「使用配对码配对设备」→ 记下 6 位配对码。
-5. 下拉通知栏，在 Shizuku 的通知里输入这 6 位配对码，完成配对。
-6. 回到 Shizuku 点「启动」，状态变「运行中」即成功。
-7. 之后在手机 App 里同意使用 Shizuku 授权。
+3. 启动 Shizuku，按手机能力二选一：
 
-> 重启手机后 Shizuku 会显示"未运行"：不用重装，重复第 3~6 步重新激活即可（约 30 秒）。
+   **方式 A：有「无线调试」的手机（多数 Android 11+）**
+   - 开发者选项里开「无线调试」；
+   - Shizuku →「通过无线调试启动」→ 系统「无线调试」里点「使用配对码配对设备」→ 记下 6 位配对码；
+   - 下拉通知栏，在 Shizuku 的通知里输入配对码 → 回 Shizuku 点「启动」。
+
+   **方式 B：没有「无线调试」的手机（华为全系都属于这种）**
+   - 开发者选项里开「USB 调试」+「仅充电模式下允许 ADB 调试」（华为特有，两个都要开）；
+   - 数据线连电脑，手机弹「允许 USB 调试吗」选「始终允许」；
+   - 电脑装 adb：`winget install Google.PlatformTools`，`adb devices` 能看到设备；
+   - Shizuku →「通过 ADB 启动」→ **复制它显示的那条 adb 命令** → 电脑命令行执行；
+   - 回 Shizuku，状态变「运行中」即成功。
+
+4. 之后在手机 App 里同意使用 Shizuku 授权。
+
+> 重启手机后 Shizuku 会显示"未运行"：不用重装。方式 A 重新配对（约 30 秒）；**方式 B（华为）要重新插数据线 + 电脑执行一次启动命令**。锁屏、切 App、关 Shizuku 界面都不用重来。
 
 ### 7.3 手机 App 集成与坑
 
 1. 集成：手机端用 **Shizuku SDK**（`dev.rikka.shizuku`）绑定服务后执行 shell 命令；或退而求其次用 Shizuku 官方命令行工具 `rish` 跑 `input keyevent`。
-2. **手机重启后无线调试授权会失效**，App 要能检测 Shizuku 服务状态并提示用户重新激活。
+2. **手机重启后授权失效**（华为重启必须重新插 USB 激活），App 要能检测 Shizuku 服务状态并提示用户重新激活。
 3. 部分厂商 ROM（MIUI / ColorOS / Flyme）可能杀 Shizuku 后台或限制无线调试，需把 Shizuku 加入电池优化白名单、关闭相关限制。
 4. Android 14 起前台服务要声明服务类型（写服务时一并处理），否则后台监听会被杀。
 

@@ -92,6 +92,7 @@
 - 电脑端与手机端联调时，用 `tools/fake_phone.py` 先模拟手机对协议、再用真机替换；`main.py` 启动时会打印本机 IP 和配对码供手机填写。
 
 ## 已知问题 / 待确认
+- **实测结论（2026-12-02，华为 Pura 70 / HarmonyOS 4.2.0）**：Shizuku 免 root 方案全链路验证通过——① `adb devices` 认出设备；② `adb shell input keyevent 127` 能暂停网易云；③ `cmd media_session list-sessions` 读到包名、`dumpsys media_session` 读到 `state=3`(PLAYING) 与歌名/歌手；④ Shizuku 经 USB+adb 启动成功、显示"运行中"。华为无「无线调试」，Shizuku 只能 USB+adb 启动，**重启后需重新插线激活**；锁屏/切 App/关 Shizuku 界面/省电模式不会从内存里干掉它，但要把 Shizuku 与本 App 加电池白名单防止后台被限制。手机端读状态用 `dumpsys media_session` 解析 `state=3`（`list-sessions` 只有包名、没有状态）。
 - **实测结论（2026-11-11）**：Edge 播视频时仅静音，耳机**不会**切到手机；必须把视频**暂停**（音频流真正停止）耳机才切走。证实"耳机按活跃音频流判断"，且 `SetMute` 不释放流。→ 已补任务 1.6（SMTC 暂停，D12）。
 - P1–P8 已全部确认（见 D11），无遗留待定项。
 - target.md 提到的「静音 → 电脑切 HFP → 手机连耳机 → 再切回」兜底策略**未实现**，D7 已确认首版跳过。技术上 Windows 无公开 API 精确切换蓝牙 profile，只能靠 PnP 禁用/启用端点（需管理员、设备会短暂消失、且可能把耳机钉在通话模式）。是否补回待用户决定。
