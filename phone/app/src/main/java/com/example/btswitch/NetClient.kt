@@ -84,9 +84,11 @@ class NetClient(
      */
     private fun connectAndServe(): Boolean {
         val s = Socket()
-        s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)  // 连不上会抛异常
-        sock = s
         try {
+            // connect 必须放在 try 内：连不上（ConnectException）也要走"可重连"分支，
+            // 否则异常会一路抛到重连线程的 run()，线程崩溃后就不再重连了。
+            s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+            sock = s
             val o = s.getOutputStream()
             val input = s.getInputStream()
             out = o  // 连接就绪，开放写（此后 send 才真的发得出）

@@ -93,7 +93,7 @@
   - 文件位置：`phone/app/src/main/java/com/example/btswitch/NetClient.kt`
   - 作用：手机端 TCP 客户端，管"连接的一生"——建连（5 秒超时）、hello 配对、每 3 秒心跳、断线按 1/2/4/8/10 秒退避重连、按 type 分发收到的报文
   - 关键决策：① 三个 @Volatile 字段（running/sock/out）供多线程共享；② 所有写走 synchronized(writeLock) 的 send()，防心跳线程与收发线程帧交错；③ 心跳线程退出条件用 `running && out != null`（finally 先置 out=null 再置 sock=null），不靠全局 running 硬等；④ connectAndServe 返回"是否重连"——hello_reject/未知响应返回 false 停止，网络异常返回 true 重连；⑤ APP_VER 硬编码 "1.0"（AGP 9 默认不生成 BuildConfig，不能用 BuildConfig.VERSION_NAME）
-  - 自测结论：编译通过；联调待 MediaStateReader 完成后与电脑端 fake_phone 对测
+  - 自测结论：编译通过；真机联调发现 bug——connect 在 try 外导致重连线程崩溃（见 D21），已修复
 - 函数/方法：`MediaStateReader`（object）+ `ActiveSession`（data class）
   - 文件位置：`phone/app/src/main/java/com/example/btswitch/MediaStateReader.kt`
   - 作用：经 Shizuku 跑 `dumpsys media_session`，解析"当前活跃会话（active=true）的包名 + 播放状态码"
@@ -161,3 +161,4 @@
 - D18（已确认）手机端改走 **Shizuku 免 root 方案**：Android 13+ 封死了"App 直接调 `TransportControls` 暂停第三方 App"（需 `MEDIA_CONTENT_CONTROL` 系统权限，普通 App 拿不到），故改用 Shizuku 获得 shell 权限，用系统命令读状态（`cmd media_session list-sessions` / `dumpsys media_session`）和暂停（`cmd media_session dispatch pause` / `input keyevent 127`）。此方案**推翻 D3**（当时决定首版跳过 Shizuku、只用 MediaSession）。代价：用户要装 Shizuku + 开无线调试，且重启后需重新激活。iOS 无等价方案（无无线调试、无法注入媒体键），故手机端**定回 Android**。文档同步：phone/README.md 第 7 节重写。
 - D19（已确认）Shizuku SDK 锁定 **13.1.0**：官方从 13.1.1 起把 `Shizuku.newProcess`（执行 shell 命令的唯一简单入口）改成 private，降级到 13.1.0 才能继续同步跑命令。代价：用了官方 @Deprecated 的 API（计划 API 14 移除）；备选 UserService 需要 AIDL + 异步绑定、复杂度翻倍，放弃。minSdk 24 不受 13.1.0 的 desugaring 要求影响。
 - D20（已确认，2026-12-04 真机联调）华为 Pura 70 / HarmonyOS 4.2 的 `dumpsys media_session` 会话块**以 `ownerPid=` 字段行开头**，没有旧版 AOSP 的 `SessionRecord{` 标记——IMPLEMENTATION.md 参考骨架的 blockStart 正则（按 `Record{` 切块）在本机匹配不到任何块，导致 MediaStateReader 永远返回 null。修复：blockStart 改为 `^\s*ownerPid=`。实测确认三个字段正则原样可用：`package=com.netease.cloudmusic`、`active=true`、`state=PlaybackState {state=3, ...}`。整条链路已验证：手机解析出网易云在播 → phone_state 上报 → 电脑决策 `none -> phone（ONLY_PHONE）`。
+- D21（bug，2026-12-04 真机联调）NetClient 的 `connect()` 原本在 try 块**外面**：电脑端 server 重启的间隙里，手机重连时 connect 抛 `ConnectException`，异常一路抛到重连线程的 `run()` 导致线程崩溃，之后**不再重连**（表现为 server 重启后手机永远连不上）。修复：把 `connect()` 和 `sock = s` 移进 try 块，连接失败也走"可重连"分支。教训：重连循环里的**所有可能抛异常的步骤都要包在 try 内**，否则一次失败就杀死整个重连线程。
