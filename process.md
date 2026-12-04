@@ -84,18 +84,22 @@
   - 作用：手机端 shell 权限的统一入口，封装 isReady / hasPermission / requestPermission / exec 四件事
   - 关键决策：Shizuku SDK 锁定 13.1.0（官方 13.1.1 起把 newProcess 改 private）；exec 用 `Shizuku.newProcess` 跑 `sh -c 命令`，只读 stdout；binder/授权就绪用 check 提前拦截并抛中文异常
   - 自测结论：编译通过（仅 newProcess 的 deprecation 警告，预期内）；真机运行待 MediaStateReader 联调时验证
+- 函数/方法：`NetFrame`（object）
+  - 文件位置：`phone/app/src/main/java/com/example/btswitch/NetFrame.kt`
+  - 作用：TCP 帧收发，4 字节大端长度前缀 + UTF-8 JSON（send / read / readFully）
+  - 关键决策：与电脑端 protocol.py 严格对齐（大端、65535 上限、UTF-8 中文原样）；readFully 循环读满处理拆包；send 不加锁（并发写由 NetClient 串行化）
+  - 自测结论：编译通过；联调待 NetClient 完成后与电脑端 fake_phone 对测
 - 需求评审：已向用户列出 10 项模糊点、9 项风险、2 套备选架构。
 - 已确认 4 项关键选型：电脑主控 / Python + pycaw / 只静音 + 让播放器暂停 / 优先级表用 JSON（GUI 列为待完成）。
 - 已建立计划书 PLAD.md：目录结构、环境准备、开发顺序与验收标准。
 
 ## 本轮完成
-- 新增 `phone/app/src/main/java/com/example/btswitch/ShizukuShell.kt`：封装 isReady / hasPermission / requestPermission / exec 四件事。
-- Shizuku SDK 版本从 13.1.5 降级到 13.1.0：官方 13.1.1 起把 `newProcess` 改成 private（我们执行 shell 命令正是靠它），13.1.0 仍是 public；minSdk 24 不受 13.1.0 的 desugaring 要求影响。
-- 编译通过（仅 newProcess 的 deprecation 警告，预期内）。
+- 新增 `phone/app/src/main/java/com/example/btswitch/NetFrame.kt`：4 字节大端长度前缀 + UTF-8 JSON 的帧收发（send / read / readFully），与电脑端 protocol.py 严格对齐。
+- 编译通过。
 
 ## 下一步计划
-- 写 `NetFrame.kt`：4 字节长度前缀 + UTF-8 JSON 的帧收发（见 IMPLEMENTATION.md 第 5 节），不依赖 Shizuku，是网络通信的地基。
-- 之后依次：`NetClient.kt`（建连/心跳/重连）→ `MediaStateReader.kt`（读播放状态）→ `MediaPauser.kt`（暂停）→ `PlaybackService.kt`（前台服务 + 轮询）→ `MainActivity.kt`（状态页）。
+- 写 `NetClient.kt`：TCP 建连、hello 配对、心跳、重连退避、按 type 分发收到的报文（见 IMPLEMENTATION.md 第 6 节）。
+- 之后依次：`MediaStateReader.kt`（读播放状态）→ `MediaPauser.kt`（暂停）→ `PlaybackService.kt`（前台服务 + 轮询）→ `MainActivity.kt`（状态页）。
 - 每写完一个文件都在电脑编译验证；装到真机后对照 IMPLEMENTATION.md 第 3 节先打印 `dumpsys media_session` 原始输出再定解析正则。
 
 ## 已知问题 / 待确认
