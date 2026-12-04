@@ -98,7 +98,7 @@
   - 文件位置：`phone/app/src/main/java/com/example/btswitch/MediaStateReader.kt`
   - 作用：经 Shizuku 跑 `dumpsys media_session`，解析"当前活跃会话（active=true）的包名 + 播放状态码"
   - 关键决策：① 返回"活跃会话"而非"正在播放的会话"——参考实现只返回 state==3，会让 PlaybackService 分不清"没会话/有会话但暂停"，丢失 PAUSED/STOPPED；② state 正则兼容两种写法（`state=PlaybackState {state=3` 完整形式 + `state=3` 孤立形式）；③ 轮询里不打日志（防刷屏），单独留 `readRawForDebug()` 供真机核对格式
-  - 自测结论：编译通过；真机联调需先调 readRawForDebug() 核对 dumpsys 真实格式再定正则
+  - 自测结论：真机联调通过——修正 blockStart 为 `^\s*ownerPid=` 后，成功解析出网易云在播（见 D20）
 - 函数/方法：`MediaPauser`（object）
   - 文件位置：`phone/app/src/main/java/com/example/btswitch/MediaPauser.kt`
   - 作用：派发暂停并回读，返回 pause_ack 三要素 (ok, state_code, err)——`cmd media_session dispatch pause` → 等 400ms → 回读 → 还在播换 `input keyevent 127` 兜底
@@ -160,3 +160,4 @@
 - D17（已确认）手机填 IP 太麻烦，新增**UDP 广播自动发现**：手机发 `discover` 到 `255.255.255.255:8766`，电脑单播回 `discover_ok`（含同网段 IP + TCP 端口）。发现端口 `DISCOVERY_PORT=8766`（protocol.py），`net/discovery.py` 用 `_pick_ip()` 按 /24 网段匹配本机 IP 回复；`main.py` 启动 `DiscoveryService` 线程。文档同步：protocol.md 2.1 节 + M10/M11 消息 + 第 8 节常量、phone/README.md 1.2 节 + 5.0 时序。
 - D18（已确认）手机端改走 **Shizuku 免 root 方案**：Android 13+ 封死了"App 直接调 `TransportControls` 暂停第三方 App"（需 `MEDIA_CONTENT_CONTROL` 系统权限，普通 App 拿不到），故改用 Shizuku 获得 shell 权限，用系统命令读状态（`cmd media_session list-sessions` / `dumpsys media_session`）和暂停（`cmd media_session dispatch pause` / `input keyevent 127`）。此方案**推翻 D3**（当时决定首版跳过 Shizuku、只用 MediaSession）。代价：用户要装 Shizuku + 开无线调试，且重启后需重新激活。iOS 无等价方案（无无线调试、无法注入媒体键），故手机端**定回 Android**。文档同步：phone/README.md 第 7 节重写。
 - D19（已确认）Shizuku SDK 锁定 **13.1.0**：官方从 13.1.1 起把 `Shizuku.newProcess`（执行 shell 命令的唯一简单入口）改成 private，降级到 13.1.0 才能继续同步跑命令。代价：用了官方 @Deprecated 的 API（计划 API 14 移除）；备选 UserService 需要 AIDL + 异步绑定、复杂度翻倍，放弃。minSdk 24 不受 13.1.0 的 desugaring 要求影响。
+- D20（已确认，2026-12-04 真机联调）华为 Pura 70 / HarmonyOS 4.2 的 `dumpsys media_session` 会话块**以 `ownerPid=` 字段行开头**，没有旧版 AOSP 的 `SessionRecord{` 标记——IMPLEMENTATION.md 参考骨架的 blockStart 正则（按 `Record{` 切块）在本机匹配不到任何块，导致 MediaStateReader 永远返回 null。修复：blockStart 改为 `^\s*ownerPid=`。实测确认三个字段正则原样可用：`package=com.netease.cloudmusic`、`active=true`、`state=PlaybackState {state=3, ...}`。整条链路已验证：手机解析出网易云在播 → phone_state 上报 → 电脑决策 `none -> phone（ONLY_PHONE）`。

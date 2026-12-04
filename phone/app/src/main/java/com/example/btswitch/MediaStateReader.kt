@@ -29,10 +29,17 @@ data class ActiveSession(
 
 object MediaStateReader {
 
-    // 每个媒体会话通常以形如 "  1: SessionRecord{...}" 或 "MediaSessionRecord{...}"
-    // 的行开头。用"行首 + 可选的数字/冒号 + 以 Record{ 结尾"兜住几种写法。
+    // 每个媒体会话块以 "ownerPid=" 字段行开头（华为 Pura 70 / HarmonyOS 4.2 实测）。
+    // 注意：参考实现按 "SessionRecord{" 切块是旧版 AOSP 格式，本机真实输出没有这种标记，
+    // 会话块实际长这样：
+    //     MediaSession com.netease.cloudmusic/MediaSession (userId=0)
+    //       ownerPid=23892, ownerUid=11207, userId=0
+    //       package=com.netease.cloudmusic
+    //       active=true
+    //       state=PlaybackState {state=3, ...}
+    // 所以改用 ownerPid= 作为块起点（每个会话块都有、且是块内第一个字段）。
     // MULTILINE 让 ^ 匹配每行行首。
-    private val blockStart = Regex("""^\s*\d*:?\s*\w*Record\{""", RegexOption.MULTILINE)
+    private val blockStart = Regex("""^\s*ownerPid=""", RegexOption.MULTILINE)
 
     // 包名：package=com.netease.cloudmusic
     private val pkgRe = Regex("""package=([A-Za-z0-9_.]+)""")
