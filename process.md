@@ -104,17 +104,24 @@
   - 作用：派发暂停并回读，返回 pause_ack 三要素 (ok, state_code, err)——`cmd media_session dispatch pause` → 等 400ms → 回读 → 还在播换 `input keyevent 127` 兜底
   - 关键决策：① 修正参考骨架 bug——"回读包名 != 目标包名"不能算成功（用户切到别的 App 在播会误报 ok=true），正确判据是"回读后手机是否还有 App 在播（state==3）"；② 据此 pause() 无需包名参数（dispatch pause 派发给当前活跃会话，协议 M6 的 package 字段仅电脑端日志用）
   - 自测结论：编译通过；真机联调随 MediaStateReader 一起验证
+- 函数/方法：`PlaybackService`（class，前台服务）
+  - 文件位置：`phone/app/src/main/java/com/example/btswitch/PlaybackService.kt`
+  - 作用：总指挥——持有 NetClient、跑 1 秒轮询上报 phone_state、处理 decision/pause_cmd 回调、前台通知保活
+  - 关键决策：① 配置（host/port/pair_code）经 Intent extras 传入，device_id 首次生成存 SharedPreferences、device_name 取 Build.MODEL；② START_NOT_STICKY（系统杀掉不自动重启，避免拿不到配置空跑）；③ 连接状态 + 决策 mode 用本地广播 ACTION_STATE_CHANGED（setPackage 限本 App）发给 MainActivity；④ 轮询里读状态包 runCatching 降级为"无会话"，pause_cmd 异常降级为 NO_CONTROL；⑤ 重复启动先 stopAll 再启，避免两条连接并存
+  - 配套改动：`AndroidManifest.xml` 新增 `<service>` 声明（foregroundServiceType="mediaPlayback"）
+  - 自测结论：编译通过；真机联调待 MainActivity 提供启动入口后验证
 - 需求评审：已向用户列出 10 项模糊点、9 项风险、2 套备选架构。
 - 已确认 4 项关键选型：电脑主控 / Python + pycaw / 只静音 + 让播放器暂停 / 优先级表用 JSON（GUI 列为待完成）。
 - 已建立计划书 PLAD.md：目录结构、环境准备、开发顺序与验收标准。
 
 ## 本轮完成
-- 新增 `phone/app/src/main/java/com/example/btswitch/MediaPauser.kt`：派发暂停 + 回读确认；修正参考骨架"包名不符即算成功"的 bug，改用"手机是否还有 App 在播（state==3）"判据。
+- 新增 `phone/app/src/main/java/com/example/btswitch/PlaybackService.kt`：前台服务，持有 NetClient + 1 秒轮询上报 + 处理 decision/pause_cmd；配置经 Intent 传入、device_id 持久化；连接/决策状态经本地广播发 MainActivity。
+- `AndroidManifest.xml` 注册 `<service>`（mediaPlayback 前台服务类型）。
 - 编译通过（`compileDebugKotlin` 执行成功）。
 
 ## 下一步计划
-- 写 `PlaybackService.kt`：前台服务（声明 mediaPlayback 类型）+ 1 秒轮询上报 phone_state + 持有 NetClient + 处理 decision/pause_cmd 回调 + 连续 2 次 state==3 才认定在播。
-- 之后：`MainActivity.kt`（状态页 + Shizuku 授权监听 + IP/配对码输入）。
+- 写 `MainActivity.kt`：状态页（IP/端口/配对码输入 + 启动/停止按钮 + 连接与决策状态显示）+ Shizuku 授权请求与状态监听 + 接收 PlaybackService 的状态广播。
+- 之后：装机真机联调（先调 readRawForDebug 核对 dumpsys 格式），与电脑端 fake_phone / server 对测。
 - 每写完一个文件都在电脑编译验证；装到真机后对照 IMPLEMENTATION.md 第 3 节先打印 `dumpsys media_session` 原始输出再定解析正则。
 
 ## 已知问题 / 待确认
