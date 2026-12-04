@@ -94,17 +94,22 @@
   - 作用：手机端 TCP 客户端，管"连接的一生"——建连（5 秒超时）、hello 配对、每 3 秒心跳、断线按 1/2/4/8/10 秒退避重连、按 type 分发收到的报文
   - 关键决策：① 三个 @Volatile 字段（running/sock/out）供多线程共享；② 所有写走 synchronized(writeLock) 的 send()，防心跳线程与收发线程帧交错；③ 心跳线程退出条件用 `running && out != null`（finally 先置 out=null 再置 sock=null），不靠全局 running 硬等；④ connectAndServe 返回"是否重连"——hello_reject/未知响应返回 false 停止，网络异常返回 true 重连；⑤ APP_VER 硬编码 "1.0"（AGP 9 默认不生成 BuildConfig，不能用 BuildConfig.VERSION_NAME）
   - 自测结论：编译通过；联调待 MediaStateReader 完成后与电脑端 fake_phone 对测
+- 函数/方法：`MediaStateReader`（object）+ `ActiveSession`（data class）
+  - 文件位置：`phone/app/src/main/java/com/example/btswitch/MediaStateReader.kt`
+  - 作用：经 Shizuku 跑 `dumpsys media_session`，解析"当前活跃会话（active=true）的包名 + 播放状态码"
+  - 关键决策：① 返回"活跃会话"而非"正在播放的会话"——参考实现只返回 state==3，会让 PlaybackService 分不清"没会话/有会话但暂停"，丢失 PAUSED/STOPPED；② state 正则兼容两种写法（`state=PlaybackState {state=3` 完整形式 + `state=3` 孤立形式）；③ 轮询里不打日志（防刷屏），单独留 `readRawForDebug()` 供真机核对格式
+  - 自测结论：编译通过；真机联调需先调 readRawForDebug() 核对 dumpsys 真实格式再定正则
 - 需求评审：已向用户列出 10 项模糊点、9 项风险、2 套备选架构。
 - 已确认 4 项关键选型：电脑主控 / Python + pycaw / 只静音 + 让播放器暂停 / 优先级表用 JSON（GUI 列为待完成）。
 - 已建立计划书 PLAD.md：目录结构、环境准备、开发顺序与验收标准。
 
 ## 本轮完成
-- 新增 `phone/app/src/main/java/com/example/btswitch/NetClient.kt`：TCP 建连（5 秒超时）、hello 配对、每 3 秒心跳、1/2/4/8/10 秒退避重连、按 type 分发报文；所有写加锁防帧交错，心跳线程靠 `out != null` 退出。
+- 新增 `phone/app/src/main/java/com/example/btswitch/MediaStateReader.kt`：跑 `dumpsys media_session` 解析当前活跃会话（active=true）的包名+状态码；返回活跃会话而非仅 state==3，state 正则兼容完整/孤立两种写法，留 `readRawForDebug()` 供真机核对。
 - 编译通过（`compileDebugKotlin` 执行成功）。
 
 ## 下一步计划
-- 写 `MediaStateReader.kt`：经 Shizuku 跑 `dumpsys media_session` 解析当前是否在播、包名、App 名、state_code（先打印原始输出定正则）。
-- 之后依次：`MediaPauser.kt`（暂停）→ `PlaybackService.kt`（前台服务 + 轮询）→ `MainActivity.kt`（状态页）。
+- 写 `MediaPauser.kt`：`cmd media_session dispatch pause` 派发暂停 → 等 400ms → 回读确认是否真停 → 停不了再 `input keyevent 127` 兜底。
+- 之后依次：`PlaybackService.kt`（前台服务 + 轮询）→ `MainActivity.kt`（状态页）。
 - 每写完一个文件都在电脑编译验证；装到真机后对照 IMPLEMENTATION.md 第 3 节先打印 `dumpsys media_session` 原始输出再定解析正则。
 
 ## 已知问题 / 待确认
