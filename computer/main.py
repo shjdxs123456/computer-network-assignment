@@ -78,7 +78,9 @@ def pause_pc_playback() -> None:
         if ok:
             log.info(f"让电脑 {app} 让路：已暂停")
         else:
-            log.info(f"让电脑 {app} 让路：未匹配到 SMTC 会话（可能无 SMTC，静音兜底留空）")
+            # 未命中 SMTC 是常态（壁纸引擎、系统进程等），降为 debug，
+            # 避免 phone 模式持续压制时每 0.5 秒刷一条无意义日志。
+            log.debug(f"让电脑 {app} 让路：未匹配到 SMTC 会话（可能无 SMTC，静音兜底留空）")
 
 
 def apply_decision(decision: dict, server: PhoneServer) -> None:
@@ -132,7 +134,8 @@ def main() -> None:
     current_mode = "none"  # 当前"正在出声的一方"，初始为 none（都没在播）
     try:
         while True:
-            time.sleep(1)
+            # 决策周期 0.5 秒：比原来的 1 秒响应更快（蓝牙耳机调度对延迟敏感）。
+            time.sleep(0.5)
 
             # 1. 看电脑侧谁在出声（可能因设备被拔等异常失败，失败就按"没会话"处理）
             try:
@@ -156,6 +159,14 @@ def main() -> None:
                 )
                 apply_decision(decision, server)
                 current_mode = decision["mode"]
+
+            elif decision["mode"] == "phone" and decision["pc_priority"] > 0:
+                # 决策仍是"手机播"，但电脑侧有命中规则的程序正在出声
+                # （用户在电脑上又点了播放，或新程序开播）→ 持续压制让路。
+                # 用 pc_priority > 0 判断"命中规则的会话在出声"，未命中的
+                # （壁纸引擎等）不触发，避免无谓调用。pause_app_playback 对
+                # 已暂停的会话返回 True 直接跳过，不会重复弹暂停。
+                pause_pc_playback()
 
     except KeyboardInterrupt:
         log.info("收到退出信号，正在恢复……")

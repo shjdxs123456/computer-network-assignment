@@ -59,7 +59,7 @@ class PlaybackService : Service() {
 
         /** 轮询周期（秒），协议第 8 节约定 1 秒。 */
         private const val POLL_MS = 1000L
-        /** 连续读到 PLAYING 的次数阈值，协议 M4：连续 2 次才认定在播。 */
+        /** 连续读到"非播放"的次数阈值：停止播放连续 2 次才认定已停（防误判）。 */
         private const val PLAYING_CONFIRM = 2
     }
 
@@ -144,7 +144,8 @@ class PlaybackService : Service() {
      * 起 1 秒轮询线程：读状态 → 防抖判定 → 变化/兜底上报 phone_state。
      *
      * 上报规则（协议 M4）：
-     *   - 连续 2 次读到 state==3 才认定 playing=true（防提示音误触发）
+     *   - 读到 state==3 立即认定 playing=true（响应快）；停止才连续 2 次非 3 才认定
+     *     playing=false（防误判停止）
      *   - 状态有变立即发；即使没变也每 1 秒兜底发一次（让电脑区分"没播"和"掉线"）
      *   - 200ms 限速（轮询周期 1 秒已天然满足，仍保留判断对齐协议）
      */
@@ -153,16 +154,30 @@ class PlaybackService : Service() {
             var seq = 0
             var lastPkg: String? = null
             var lastStateCode = -1
-            var playingStreak = 0
+            var playing = false       // 当前认定是否在播（黏性）
+            var playingPkg = ""       // 在播（或刚停待确认）的包名
+            var stoppedStreak = 0     // 连续读到"非播放"的次数
             var lastSendAt = 0L
 
             while (running) {
                 // 读状态可能因 Shizuku 未就绪/未授权抛异常，包一层降级为"无会话"
                 val now = runCatching { MediaStateReader.readNowPlaying() }.getOrNull()
 
-                playingStreak = if (now?.state == 3) playingStreak + 1 else 0
-                val playing = playingStreak >= PLAYING_CONFIRM
-                val pkg = if (playing) now!!.pkg else ""
+                // 不对称防抖：开始播放立即认定（响应快），停止播放连续 PLAYING_CONFIRM
+                // 次非播放才认定（防误判停止）。原来"开始也要连续 2 次"让响应慢约 1 秒。
+                if (now?.state == 3) {
+                    playing = true
+                    playingPkg = now.pkg
+                    stoppedStreak = 0
+                } else {
+                    stoppedStreak++
+                    if (stoppedStreak >= PLAYING_CONFIRM) {
+                        playing = false
+                        playingPkg = ""
+                    }
+                }
+
+                val pkg = playingPkg
                 val stateCode = now?.state ?: 0
 
                 val changed = pkg != lastPkg || stateCode != lastStateCode

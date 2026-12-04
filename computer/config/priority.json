@@ -11,7 +11,7 @@
     },
     {
       "device": "pc",
-      "app": "chrome.exe",
+      "app": "msedge.exe",
       "priority": 5
     },
     {
