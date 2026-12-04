@@ -13,6 +13,7 @@
   - [x] 1.5 TCP 服务端：接受手机连接、心跳、断线重连 → `computer/net/server.py::PhoneServer`（配合 `net/protocol.py`、入口 `main.py`、调试 `tools/fake_phone.py`）
   - [x] 1.6 电脑侧真正停流：用 SMTC 暂停播放器 → `computer/core/media_control.py::pause_app_playback()`
 - [ ] 阶段 2：手机端
+  - [x] 2.0 工程骨架 + Shizuku 依赖/权限/provider（编译通过，adb 可装）
   - [ ] 2.1 前台服务骨架 + 常驻通知（保证后台存活）
   - [ ] 2.2 集成 Shizuku SDK → shell 权限读活跃媒体会话（`cmd media_session list-sessions`）
   - [ ] 2.3 上报当前播放包名（状态变化时上报）
@@ -83,13 +84,15 @@
 - 已建立计划书 PLAD.md：目录结构、环境准备、开发顺序与验收标准。
 
 ## 本轮完成
-- 一次性完成电脑端剩余全部逻辑：决策纯函数 `decide()`（1.4）、协议编解码 `protocol.py`、TCP 服务端 `PhoneServer`（1.5）、入口 `main.py`、调试脚本 `fake_phone.py`、依赖清单 `requirements.txt`。
-- 三项架构选型已由用户确认：① 落选（手机播）时电脑侧**只暂停不静音**（静音兜底留空）；② mode=none 时**恢复静音**；③ **双线程**结构。
-- 验证全部通过：decide 9 组假数据、protocol 5 项编解码、PhoneServer 与 fake_phone 全链路联调、main.py 正常启动并进入调度循环。
+- 手机端 Android 工程骨架建立：AS 生成的可编译工程（AGP 9.5.3 / Gradle 9.6.0 / minSdk 24 / targetSdk 37）。
+- 接入 Shizuku SDK 13.1.5（api + provider，已核对 Maven Central 最新）；AndroidManifest 加网络/前台服务/通知权限 + ShizukuProvider；.gitignore 排除本机环境文件 gradle-daemon-jvm.properties。
+- 空 APK 编译成功（app-debug.apk，6.2MB）并 adb 安装到真机成功。
+- 命令行编译验证通过：需指定 `JAVA_HOME` 为 AS 自带 JDK 25（`D:\software\antroid\jbr`），否则 Gradle 会尝试联网下载 JDK 25 失败。
 
 ## 下一步计划
-- 手机端（阶段 2）由另一位同学负责，按 `computer/net/protocol.md` 的字段表实现：`hello` 配对、`phone_state` 上报、`decision`/`pause_cmd` 接收、`pause_ack` 回执、`ping/pong` 心跳。
-- 电脑端与手机端联调时，用 `tools/fake_phone.py` 先模拟手机对协议、再用真机替换；`main.py` 启动时会打印本机 IP 和配对码供手机填写。
+- 写第一个 Kotlin 文件 `ShizukuShell.kt`：封装"Shizuku 是否就绪 / 申请授权 / 执行 shell 命令拿回输出"（见 phone/IMPLEMENTATION.md 第 2 节）。
+- 之后依次：`NetFrame.kt`（帧收发）→ `NetClient.kt`（建连/心跳/重连）→ `MediaStateReader.kt`（读播放状态）→ `MediaPauser.kt`（暂停）→ `PlaybackService.kt`（前台服务 + 轮询）→ `MainActivity.kt`（状态页）。
+- 每写完一个文件都在电脑编译验证；装到真机后对照 IMPLEMENTATION.md 第 3 节先打印 `dumpsys media_session` 原始输出再定解析正则。
 
 ## 已知问题 / 待确认
 - **实测结论（2026-12-02，华为 Pura 70 / HarmonyOS 4.2.0）**：Shizuku 免 root 方案全链路验证通过——① `adb devices` 认出设备；② `adb shell input keyevent 127` 能暂停网易云；③ `cmd media_session list-sessions` 读到包名、`dumpsys media_session` 读到 `state=3`(PLAYING) 与歌名/歌手；④ Shizuku 经 USB+adb 启动成功、显示"运行中"。华为无「无线调试」，Shizuku 只能 USB+adb 启动，**重启后需重新插线激活**；锁屏/切 App/关 Shizuku 界面/省电模式不会从内存里干掉它，但要把 Shizuku 与本 App 加电池白名单防止后台被限制。手机端读状态用 `dumpsys media_session` 解析 `state=3`（`list-sessions` 只有包名、没有状态）。
