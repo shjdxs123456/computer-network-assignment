@@ -50,6 +50,13 @@ class PlaybackService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val DEFAULT_PORT = 8765  // 与电脑端 protocol.py 的 DEFAULT_PORT 对齐
 
+        /**
+         * 服务是否正在运行（跨 Activity 实例的静态标志）。
+         * MainActivity 退出再回来时靠它恢复"启动/停止"按钮的真实状态——
+         * 前台服务与 Activity 同进程，进程被杀则两者一起消失，所以静态标志足够准确。
+         */
+        @Volatile var isRunning = false
+
         /** 轮询周期（秒），协议第 8 节约定 1 秒。 */
         private const val POLL_MS = 1000L
         /** 连续读到 PLAYING 的次数阈值，协议 M4：连续 2 次才认定在播。 */
@@ -102,6 +109,7 @@ class PlaybackService : Service() {
         stopAll()  // 若已在运行，先停旧连接/旧轮询，避免两条连接并存
 
         running = true
+        isRunning = true
         net = NetClient(
             host = host,
             port = port,
@@ -121,6 +129,7 @@ class PlaybackService : Service() {
      */
     private fun stopAll() {
         running = false
+        isRunning = false
         net?.stop()
         net = null
         pollThread?.interrupt()  // 打断 sleep，让轮询线程尽快退出

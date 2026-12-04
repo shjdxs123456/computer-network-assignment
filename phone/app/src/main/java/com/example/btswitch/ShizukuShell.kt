@@ -19,7 +19,7 @@ import rikka.shizuku.Shizuku
 object ShizukuShell {
 
     /** 授权请求码：自定义整数，回调时用来识别"这是哪次授权请求"。 */
-    private const val REQUEST_CODE = 1001
+    const val REQUEST_CODE = 1001  // public：MainActivity 的授权回调要按这个码匹配
 
     /**
      * 判断 Shizuku 服务是否在运行。
