@@ -99,17 +99,22 @@
   - 作用：经 Shizuku 跑 `dumpsys media_session`，解析"当前活跃会话（active=true）的包名 + 播放状态码"
   - 关键决策：① 返回"活跃会话"而非"正在播放的会话"——参考实现只返回 state==3，会让 PlaybackService 分不清"没会话/有会话但暂停"，丢失 PAUSED/STOPPED；② state 正则兼容两种写法（`state=PlaybackState {state=3` 完整形式 + `state=3` 孤立形式）；③ 轮询里不打日志（防刷屏），单独留 `readRawForDebug()` 供真机核对格式
   - 自测结论：编译通过；真机联调需先调 readRawForDebug() 核对 dumpsys 真实格式再定正则
+- 函数/方法：`MediaPauser`（object）
+  - 文件位置：`phone/app/src/main/java/com/example/btswitch/MediaPauser.kt`
+  - 作用：派发暂停并回读，返回 pause_ack 三要素 (ok, state_code, err)——`cmd media_session dispatch pause` → 等 400ms → 回读 → 还在播换 `input keyevent 127` 兜底
+  - 关键决策：① 修正参考骨架 bug——"回读包名 != 目标包名"不能算成功（用户切到别的 App 在播会误报 ok=true），正确判据是"回读后手机是否还有 App 在播（state==3）"；② 据此 pause() 无需包名参数（dispatch pause 派发给当前活跃会话，协议 M6 的 package 字段仅电脑端日志用）
+  - 自测结论：编译通过；真机联调随 MediaStateReader 一起验证
 - 需求评审：已向用户列出 10 项模糊点、9 项风险、2 套备选架构。
 - 已确认 4 项关键选型：电脑主控 / Python + pycaw / 只静音 + 让播放器暂停 / 优先级表用 JSON（GUI 列为待完成）。
 - 已建立计划书 PLAD.md：目录结构、环境准备、开发顺序与验收标准。
 
 ## 本轮完成
-- 新增 `phone/app/src/main/java/com/example/btswitch/MediaStateReader.kt`：跑 `dumpsys media_session` 解析当前活跃会话（active=true）的包名+状态码；返回活跃会话而非仅 state==3，state 正则兼容完整/孤立两种写法，留 `readRawForDebug()` 供真机核对。
+- 新增 `phone/app/src/main/java/com/example/btswitch/MediaPauser.kt`：派发暂停 + 回读确认；修正参考骨架"包名不符即算成功"的 bug，改用"手机是否还有 App 在播（state==3）"判据。
 - 编译通过（`compileDebugKotlin` 执行成功）。
 
 ## 下一步计划
-- 写 `MediaPauser.kt`：`cmd media_session dispatch pause` 派发暂停 → 等 400ms → 回读确认是否真停 → 停不了再 `input keyevent 127` 兜底。
-- 之后依次：`PlaybackService.kt`（前台服务 + 轮询）→ `MainActivity.kt`（状态页）。
+- 写 `PlaybackService.kt`：前台服务（声明 mediaPlayback 类型）+ 1 秒轮询上报 phone_state + 持有 NetClient + 处理 decision/pause_cmd 回调 + 连续 2 次 state==3 才认定在播。
+- 之后：`MainActivity.kt`（状态页 + Shizuku 授权监听 + IP/配对码输入）。
 - 每写完一个文件都在电脑编译验证；装到真机后对照 IMPLEMENTATION.md 第 3 节先打印 `dumpsys media_session` 原始输出再定解析正则。
 
 ## 已知问题 / 待确认
