@@ -44,7 +44,9 @@ dependencies {
 
     // Shizuku：免 root 拿到 shell 权限，用来跑系统命令读播放状态、发暂停。
     // api=SDK 本体（提供 newProcess 等），provider=服务桥（和已装的 Shizuku App 通信）。
-    // 版本 13.1.5 已核对 Maven Central 是最新版。
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
+    // 注意：锁定 13.1.0 而非最新版——官方从 13.1.1 起把 newProcess 改成 private，
+    // 而我们执行 shell 命令正是靠它；13.1.0 里 newProcess 还是 public。minSdk 24
+    // 不受 13.1.0 的 desugaring 要求影响，也没有用到 13.1.1 才修复的 removeListener。
+    implementation("dev.rikka.shizuku:api:13.1.0")
+    implementation("dev.rikka.shizuku:provider:13.1.0")
 }

@@ -79,19 +79,23 @@
   - 关键决策：错误全部用中文 ValueError 抛出并指明"第几条规则/哪个字段"；不引入任何第三方库；用 utf-8-sig 兼容记事本 BOM；用 `(device, app)` 去重
   - 配套数据文件：`computer/config/priority.json`（4 条示例规则）
   - 自测结论：正常配置 1 例 + 失败场景 7 例（缺 server / 配对码 5 位 / priority 为字符串 / device 写错 / 大小写不同的重复规则 / JSON 语法错 / 端口越界）全部符合预期
+- 函数/方法：`ShizukuShell`（object）
+  - 文件位置：`phone/app/src/main/java/com/example/btswitch/ShizukuShell.kt`
+  - 作用：手机端 shell 权限的统一入口，封装 isReady / hasPermission / requestPermission / exec 四件事
+  - 关键决策：Shizuku SDK 锁定 13.1.0（官方 13.1.1 起把 newProcess 改 private）；exec 用 `Shizuku.newProcess` 跑 `sh -c 命令`，只读 stdout；binder/授权就绪用 check 提前拦截并抛中文异常
+  - 自测结论：编译通过（仅 newProcess 的 deprecation 警告，预期内）；真机运行待 MediaStateReader 联调时验证
 - 需求评审：已向用户列出 10 项模糊点、9 项风险、2 套备选架构。
 - 已确认 4 项关键选型：电脑主控 / Python + pycaw / 只静音 + 让播放器暂停 / 优先级表用 JSON（GUI 列为待完成）。
 - 已建立计划书 PLAD.md：目录结构、环境准备、开发顺序与验收标准。
 
 ## 本轮完成
-- 手机端 Android 工程骨架建立：AS 生成的可编译工程（AGP 9.5.3 / Gradle 9.6.0 / minSdk 24 / targetSdk 37）。
-- 接入 Shizuku SDK 13.1.5（api + provider，已核对 Maven Central 最新）；AndroidManifest 加网络/前台服务/通知权限 + ShizukuProvider；.gitignore 排除本机环境文件 gradle-daemon-jvm.properties。
-- 空 APK 编译成功（app-debug.apk，6.2MB）并 adb 安装到真机成功。
-- 命令行编译验证通过：需指定 `JAVA_HOME` 为 AS 自带 JDK 25（`D:\software\antroid\jbr`），否则 Gradle 会尝试联网下载 JDK 25 失败。
+- 新增 `phone/app/src/main/java/com/example/btswitch/ShizukuShell.kt`：封装 isReady / hasPermission / requestPermission / exec 四件事。
+- Shizuku SDK 版本从 13.1.5 降级到 13.1.0：官方 13.1.1 起把 `newProcess` 改成 private（我们执行 shell 命令正是靠它），13.1.0 仍是 public；minSdk 24 不受 13.1.0 的 desugaring 要求影响。
+- 编译通过（仅 newProcess 的 deprecation 警告，预期内）。
 
 ## 下一步计划
-- 写第一个 Kotlin 文件 `ShizukuShell.kt`：封装"Shizuku 是否就绪 / 申请授权 / 执行 shell 命令拿回输出"（见 phone/IMPLEMENTATION.md 第 2 节）。
-- 之后依次：`NetFrame.kt`（帧收发）→ `NetClient.kt`（建连/心跳/重连）→ `MediaStateReader.kt`（读播放状态）→ `MediaPauser.kt`（暂停）→ `PlaybackService.kt`（前台服务 + 轮询）→ `MainActivity.kt`（状态页）。
+- 写 `NetFrame.kt`：4 字节长度前缀 + UTF-8 JSON 的帧收发（见 IMPLEMENTATION.md 第 5 节），不依赖 Shizuku，是网络通信的地基。
+- 之后依次：`NetClient.kt`（建连/心跳/重连）→ `MediaStateReader.kt`（读播放状态）→ `MediaPauser.kt`（暂停）→ `PlaybackService.kt`（前台服务 + 轮询）→ `MainActivity.kt`（状态页）。
 - 每写完一个文件都在电脑编译验证；装到真机后对照 IMPLEMENTATION.md 第 3 节先打印 `dumpsys media_session` 原始输出再定解析正则。
 
 ## 已知问题 / 待确认
@@ -122,3 +126,4 @@
 - D16（已确认）学校网络存在 AP 隔离（同一 WiFi 下设备互不可达），连接方案定为**手机开热点**：电脑连手机热点，手机填电脑在热点网段的新 IP。电脑端 `main.py` 改为打印"推荐 IP + 本机所有 IP"供对照挑选（`get_all_local_ips()`）；手机端 IP 输入框必须可改可保存。文档同步：PLAD.md 6.1 标注已选定、phone/README.md 1.1 新增热点操作步骤。
 - D17（已确认）手机填 IP 太麻烦，新增**UDP 广播自动发现**：手机发 `discover` 到 `255.255.255.255:8766`，电脑单播回 `discover_ok`（含同网段 IP + TCP 端口）。发现端口 `DISCOVERY_PORT=8766`（protocol.py），`net/discovery.py` 用 `_pick_ip()` 按 /24 网段匹配本机 IP 回复；`main.py` 启动 `DiscoveryService` 线程。文档同步：protocol.md 2.1 节 + M10/M11 消息 + 第 8 节常量、phone/README.md 1.2 节 + 5.0 时序。
 - D18（已确认）手机端改走 **Shizuku 免 root 方案**：Android 13+ 封死了"App 直接调 `TransportControls` 暂停第三方 App"（需 `MEDIA_CONTENT_CONTROL` 系统权限，普通 App 拿不到），故改用 Shizuku 获得 shell 权限，用系统命令读状态（`cmd media_session list-sessions` / `dumpsys media_session`）和暂停（`cmd media_session dispatch pause` / `input keyevent 127`）。此方案**推翻 D3**（当时决定首版跳过 Shizuku、只用 MediaSession）。代价：用户要装 Shizuku + 开无线调试，且重启后需重新激活。iOS 无等价方案（无无线调试、无法注入媒体键），故手机端**定回 Android**。文档同步：phone/README.md 第 7 节重写。
+- D19（已确认）Shizuku SDK 锁定 **13.1.0**：官方从 13.1.1 起把 `Shizuku.newProcess`（执行 shell 命令的唯一简单入口）改成 private，降级到 13.1.0 才能继续同步跑命令。代价：用了官方 @Deprecated 的 API（计划 API 14 移除）；备选 UserService 需要 AIDL + 异步绑定、复杂度翻倍，放弃。minSdk 24 不受 13.1.0 的 desugaring 要求影响。
